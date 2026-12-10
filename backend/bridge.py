@@ -101,9 +101,11 @@ class WorkbenchEngine:
 
         encoding = request.get("encoding") or "utf-8-sig"
         translator = None
-        if operation in {"translate", "review"}:
+        if operation in {"translate", "review", "test_connection"}:
             config = request.get("config", {})
             translator = create_translator(config.get("baseUrl", ""), config.get("model", ""), config.get("apiKey", ""))
+        if operation == "test_connection":
+            return translator.test_connection()
         if operation == "review" and request.get("selections"):
             selections = request["selections"]
             documents = {}

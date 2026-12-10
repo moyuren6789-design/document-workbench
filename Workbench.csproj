@@ -13,6 +13,7 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\Workbench.ico</ApplicationIcon>
     <AssemblyName>DocumentWorkbench</AssemblyName>
+    <Version>1.1.0</Version>
     <RootNamespace>DocumentWorkbench</RootNamespace>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>

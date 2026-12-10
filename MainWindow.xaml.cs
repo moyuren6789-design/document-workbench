@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using Microsoft.UI;
+using Microsoft.UI.Input;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -10,6 +11,8 @@ using Microsoft.UI.Xaml.Media;
 using Microsoft.Windows.Storage.Pickers;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Graphics;
+using Windows.System;
+using Windows.UI.Core;
 using Windows.UI.Text;
 
 namespace DocumentWorkbench;
@@ -78,6 +81,8 @@ public sealed partial class MainWindow : Window
     private const string DefaultEndpoint = "https://api.openai.com/v1";
     private readonly BackendClient engine = new();
     private readonly ObservableCollection<ImportedFile> files = [];
+    private ShortcutSettings shortcuts = ShortcutSettings.Load();
+    private bool composingText;
     private ModelSettings settings = new(
         Environment.GetEnvironmentVariable("TRANSLATION_BASE_URL") ?? DefaultEndpoint,
         Environment.GetEnvironmentVariable("TRANSLATION_MODEL") ?? "", "", "utf-8-sig", "");
@@ -92,6 +97,10 @@ public sealed partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        Composer.TextCompositionStarted += (_, _) => composingText = true;
+        Composer.TextCompositionEnded += (_, _) => composingText = false;
+        Composer.LostFocus += (_, _) => composingText = false;
+        ApplyShortcuts();
         FileList.ItemsSource = files;
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(TitleDragRegion);
@@ -475,57 +484,6 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private async Task OpenSettingsAsync()
-    {
-        var baseUrl = new TextBox { Header = "接口地址", Text = settings.BaseUrl };
-        var model = new TextBox { Header = "模型名称", PlaceholderText = "OpenAI 默认使用 gpt-5.4-mini", Text = settings.Model };
-        var password = new PasswordBox { Header = "API 密钥", PlaceholderText = "可沿用环境变量", Password = settings.ApiKey };
-        var encoding = new TextBox { Header = "TXT 编码", Text = settings.Encoding };
-        var glossary = new TextBox { Header = "术语表（JSON）", Text = settings.Glossary, PlaceholderText = "可选" };
-        var chooseGlossary = new Button { Content = "选择术语表" };
-        chooseGlossary.Click += async (_, _) =>
-        {
-            try
-            {
-                var picker = new FileOpenPicker(AppWindow.Id);
-                picker.FileTypeFilter.Add(".json");
-                var result = await picker.PickSingleFileAsync();
-                if (result is not null)
-                    glossary.Text = result.Path;
-            }
-            catch (Exception error) { AddMessage(error.Message); }
-        };
-        var content = new StackPanel { Spacing = 9, MinWidth = 330 };
-        content.Children.Add(new TextBlock { Text = "翻译、摘要和问答会向所配置的接口发送正文。密钥仅用于本次运行。", TextWrapping = TextWrapping.Wrap });
-        foreach (UIElement element in new UIElement[] { baseUrl, model, password, encoding, glossary, chooseGlossary })
-            content.Children.Add(element);
-        var dialog = new ContentDialog
-        {
-            Title = "模型与文件设置",
-            XamlRoot = Root.XamlRoot,
-            RequestedTheme = ElementTheme.Light,
-            Content = new ScrollViewer { Content = content, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxHeight = 540 },
-            PrimaryButtonText = "应用",
-            CloseButtonText = "取消",
-            DefaultButton = ContentDialogButton.Primary,
-        };
-        if (await dialog.ShowAsync() != ContentDialogResult.Primary)
-            return;
-        string address = baseUrl.Text.Trim().TrimEnd('/');
-        if (address.Length == 0)
-            address = DefaultEndpoint;
-        if (!Uri.TryCreate(address, UriKind.Absolute, out Uri? uri) || uri.Scheme is not ("http" or "https") || string.IsNullOrEmpty(uri.Host))
-            throw new InvalidOperationException("请填写有效的 HTTP 或 HTTPS 接口地址。");
-        string key = password.Password.Trim();
-        if (address != settings.BaseUrl.TrimEnd('/') && key == settings.ApiKey)
-            key = "";
-        string newEncoding = string.IsNullOrWhiteSpace(encoding.Text) ? "utf-8-sig" : encoding.Text.Trim();
-        bool reload = newEncoding != settings.Encoding && activeFile is not null && Path.GetExtension(activeFile.Path).Equals(".txt", StringComparison.OrdinalIgnoreCase);
-        settings = new ModelSettings(address, model.Text.Trim(), key, newEncoding, glossary.Text.Trim());
-        if (reload)
-            await SelectAsync(activeFile!);
-    }
-
     private async Task SendComposerAsync()
     {
         if (busy || (quoteDraft.Count == 0 && string.IsNullOrWhiteSpace(Composer.Text)))
@@ -681,9 +639,43 @@ public sealed partial class MainWindow : Window
         await RunAsync(() => ExportAsync("current"));
     }
 
-    private async void SendAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs e)
+    private void ApplyShortcuts()
     {
+        (ImportShortcut.Key, ImportShortcut.Modifiers) = ShortcutSettings.Gesture(shortcuts.Import);
+        (ExportShortcut.Key, ExportShortcut.Modifiers) = ShortcutSettings.Gesture(shortcuts.Export);
+        ToolTipService.SetToolTip(ImportButton, $"导入文件 · {shortcuts.Import}");
+        ToolTipService.SetToolTip(ExportButton, $"导出 · {shortcuts.Export}");
+        ToolTipService.SetToolTip(SendButton, $"发送 · {shortcuts.Send}");
+        AutomationProperties.SetHelpText(Composer, $"{shortcuts.Send} 发送，{shortcuts.NewLine} 换行。");
+    }
+
+    private async void Composer_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key != VirtualKey.Enter || composingText)
+            return;
+
+        static bool Down(VirtualKey key) =>
+            InputKeyboardSource.GetKeyStateForCurrentThread(key).HasFlag(CoreVirtualKeyStates.Down);
+
+        if (Down(VirtualKey.Menu))
+            return;
+        var modifiers = VirtualKeyModifiers.None;
+        if (Down(VirtualKey.Control))
+            modifiers |= VirtualKeyModifiers.Control;
+        if (Down(VirtualKey.Shift))
+            modifiers |= VirtualKeyModifiers.Shift;
+
         e.Handled = true;
-        await SendComposerAsync();
+        if (modifiers == ShortcutSettings.Gesture(shortcuts.Send).Modifiers)
+        {
+            if (!e.KeyStatus.WasKeyDown)
+                await SendComposerAsync();
+        }
+        else if (modifiers == ShortcutSettings.Gesture(shortcuts.NewLine).Modifiers)
+        {
+            int start = Composer.SelectionStart;
+            Composer.SelectedText = "\r";
+            Composer.Select(start + 1, 0);
+        }
     }
 }

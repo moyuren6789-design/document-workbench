@@ -1,6 +1,8 @@
 import json
 import os
 import re
+import socket
+import ssl
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -13,6 +15,7 @@ MAX_PART_CHARS = 1500
 MAX_BATCH_CHARS = 4500
 MAX_BATCH_ITEMS = 20
 DEFAULT_BASE_URL = "https://api.openai.com/v1"
+CHAT_PATH = "/chat/completions"
 DEFAULT_MODEL = "gpt-5.4-mini"
 SYSTEM_MESSAGE = """Translate the source items into target_language. Preserve meaning, tone,
 numbers, names, URLs, and line breaks where meaningful. Apply the glossary to matching terms in
@@ -37,7 +40,7 @@ class ApiKeyRequired(TranslationError):
 
 def create_translator(base_url: str = "", model: str = "", key: str = "") -> "ChatTranslator":
     base_url = (base_url or os.environ.get("TRANSLATION_BASE_URL") or DEFAULT_BASE_URL).strip().rstrip("/")
-    default_endpoint = base_url == DEFAULT_BASE_URL
+    default_endpoint = base_url.removesuffix(CHAT_PATH) == DEFAULT_BASE_URL
     model = (model or os.environ.get("TRANSLATION_MODEL") or (DEFAULT_MODEL if default_endpoint else "")).strip()
     key = (key or os.environ.get("TRANSLATION_API_KEY") or "").strip()
     if default_endpoint and not key:
@@ -129,47 +132,94 @@ def parse_translation(content: str, batch: list[Part], target: str) -> dict[str,
 
 class ChatTranslator:
     def __init__(self, base_url: str, model: str, api_key: str):
-        parsed = urlsplit(base_url)
+        try:
+            parsed = urlsplit(base_url)
+            parsed.port
+        except ValueError as error:
+            raise TranslationError("接口地址格式或端口无效。") from error
         if parsed.scheme not in {"http", "https"} or not parsed.hostname or any(
             (parsed.username, parsed.password, parsed.query, parsed.fragment)
         ):
             raise TranslationError("模型接口地址应为 HTTP(S) 服务根地址，例如 https://api.openai.com/v1。")
-        self.url = f"{base_url.rstrip('/')}/chat/completions"
+        self.url = base_url if parsed.path.endswith(CHAT_PATH) else f"{base_url.rstrip('/')}{CHAT_PATH}"
         self.model = model
+        self.api_key = api_key
         self.headers = {"Content-Type": "application/json", "Accept": "application/json"}
         if api_key:
             self.headers["Authorization"] = f"Bearer {api_key}"
         self.opener = build_opener(NoRedirects)
 
-    def _request(self, payload: dict) -> str:
+    def test_connection(self) -> dict[str, str]:
+        self._request({
+            "model": self.model,
+            "messages": [{"role": "user", "content": "Connection test. Reply with OK only."}],
+        }, timeout=12, attempts=1)
+        return {"model": self.model}
+
+    def _clean_detail(self, detail: str) -> str:
+        if self.api_key:
+            detail = detail.replace(self.api_key, "[已隐藏]")
+        detail = re.sub(r"(?i)bearer\s+[a-z0-9_.=-]+", "Bearer [已隐藏]", detail)
+        return " ".join(detail.split())[:240]
+
+    def _http_detail(self, error: HTTPError) -> str:
+        try:
+            data = json.loads(error.read(8192))
+            details = data.get("error", data) if isinstance(data, dict) else {}
+            detail = details.get("message") or details.get("code") if isinstance(details, dict) else details
+            return self._clean_detail(detail) if isinstance(detail, str) else ""
+        except (ValueError, OSError):
+            return ""
+
+    def _network_detail(self, error: OSError, timeout: int) -> str:
+        reason = error.reason if isinstance(error, URLError) else error
+        if isinstance(reason, TimeoutError):
+            return f"连接或响应超时（等待上限 {timeout} 秒）。请检查网络和接口服务。"
+        if isinstance(reason, socket.gaierror):
+            return "DNS 无法解析接口域名。请检查接口地址和网络。"
+        if isinstance(reason, ssl.SSLCertVerificationError):
+            return "HTTPS 证书验证失败。请检查接口证书和系统时间。"
+        if isinstance(reason, ssl.SSLError):
+            return "HTTPS 握手失败。请检查接口地址、证书和代理。"
+        if isinstance(reason, ConnectionRefusedError):
+            return "接口拒绝连接。请确认服务已启动，且地址和端口正确。"
+        if isinstance(reason, ConnectionResetError):
+            return "连接被接口或网络代理重置。请检查网络和接口服务。"
+        detail = self._clean_detail(str(reason))
+        return f"无法连接模型接口。{detail}" if detail else "无法连接模型接口。请检查网络和接口地址。"
+
+    def _request(self, payload: dict, *, timeout: int = 60, attempts: int = 3) -> str:
         request = Request(
             self.url, data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
             headers=self.headers, method="POST",
         )
-        for attempt in range(3):
+        for attempt in range(attempts):
             delay = 2 ** attempt
             try:
-                with self.opener.open(request, timeout=60) as response:
+                with self.opener.open(request, timeout=timeout) as response:
                     raw = response.read()
                 break
             except HTTPError as error:
                 with error:
                     code = error.code
                     retry_after = error.headers.get("Retry-After", "")
+                    detail = self._http_detail(error)
+                suffix = f" 服务器返回：{detail}" if detail else ""
                 if code == 401:
-                    raise ApiKeyRequired("模型接口拒绝了 API Key。请在「设置」中检查密钥后重试。") from error
-                if attempt == 2 or code not in {408, 429, 500, 502, 503, 504}:
+                    raise ApiKeyRequired(f"模型接口拒绝了 API Key（HTTP 401）。请检查密钥后重试。{suffix}") from error
+                if attempt == attempts - 1 or code not in {408, 429, 500, 502, 503, 504}:
                     hints = {
+                        400: "请检查请求格式和模型名称。",
                         403: "请检查账号和模型访问权限。",
                         404: "请检查接口地址和模型名称。",
                         429: "请检查速率限制或可用额度。",
                     }
-                    raise TranslationError(f"模型请求失败（HTTP {code}）。{hints.get(code, '')}") from error
+                    raise TranslationError(f"模型请求失败（HTTP {code}）。{hints.get(code, '')}{suffix}") from error
                 if re.fullmatch(r"[0-9]{1,3}", retry_after):
                     delay = min(max(delay, int(retry_after)), 30)
-            except (TimeoutError, URLError) as error:
-                if attempt == 2:
-                    raise TranslationError("无法连接模型接口。请检查网络和接口地址。") from error
+            except (TimeoutError, URLError, ConnectionError) as error:
+                if attempt == attempts - 1:
+                    raise TranslationError(self._network_detail(error, timeout)) from error
             time.sleep(delay)
 
         try:

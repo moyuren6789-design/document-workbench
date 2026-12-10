@@ -28,8 +28,8 @@
             </Style>
         </Grid.Resources>
         <Grid.KeyboardAccelerators>
-            <KeyboardAccelerator Modifiers="Control" Key="O" Invoked="OpenAccelerator_Invoked" />
-            <KeyboardAccelerator Modifiers="Control" Key="S" Invoked="SaveAccelerator_Invoked" />
+            <KeyboardAccelerator x:Name="ImportShortcut" Modifiers="Control" Key="O" Invoked="OpenAccelerator_Invoked" />
+            <KeyboardAccelerator x:Name="ExportShortcut" Modifiers="Control" Key="S" Invoked="SaveAccelerator_Invoked" />
         </Grid.KeyboardAccelerators>
         <Grid.RowDefinitions>
             <RowDefinition Height="44" />
@@ -274,13 +274,10 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <TextBox x:Name="Composer" BorderThickness="0" Background="Transparent" Padding="8,7" MinHeight="36" MaxHeight="100"
-                                     AcceptsReturn="True" TextWrapping="Wrap" PlaceholderText="输入问题或文件操作…" AutomationProperties.Name="对话输入">
-                                <TextBox.KeyboardAccelerators>
-                                    <KeyboardAccelerator Key="Enter" Modifiers="Control" Invoked="SendAccelerator_Invoked" />
-                                </TextBox.KeyboardAccelerators>
-                            </TextBox>
+                                     AcceptsReturn="True" TextWrapping="Wrap" PlaceholderText="输入问题或文件操作…" AutomationProperties.Name="对话输入"
+                                     PreviewKeyDown="Composer_PreviewKeyDown" />
                             <Button x:Name="SendButton" Grid.Column="1" Style="{StaticResource AccentButtonStyle}" Width="36" Height="36" Padding="0"
-                                    VerticalAlignment="Bottom" CornerRadius="6" Click="SendButton_Click" AutomationProperties.Name="发送" ToolTipService.ToolTip="发送 · Ctrl+Enter">
+                                    VerticalAlignment="Bottom" CornerRadius="6" Click="SendButton_Click" AutomationProperties.Name="发送">
                                 <FontIcon Glyph="&#xE724;" FontSize="18" />
                             </Button>
                         </Grid>

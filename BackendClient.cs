@@ -122,4 +122,5 @@ internal sealed record EngineRow(string Kind, string Original, string Translatio
 internal sealed record DocumentSnapshot(EngineRow[] Rows, bool Translated, bool Bilingual, string Target, int Pages);
 internal sealed record DialogueAction(string Kind, string? File, string Target, bool? Bilingual, string Export, string Help);
 internal sealed record AnswerResult(string Answer);
+internal sealed record ConnectionResult(string Model);
 internal sealed record ExportResult(string Output);
