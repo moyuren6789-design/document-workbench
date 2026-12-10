@@ -1,0 +1,296 @@
+<Window
+    x:Class="DocumentWorkbench.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:DocumentWorkbench"
+    Title="文档翻译工作台">
+    <Grid x:Name="Root" RequestedTheme="Light" Background="#F9FAFC" Loaded="Root_Loaded" SizeChanged="Root_SizeChanged">
+        <Grid.Resources>
+            <SolidColorBrush x:Key="InkBrush" Color="#172033" />
+            <SolidColorBrush x:Key="QuietBrush" Color="#55627A" />
+            <SolidColorBrush x:Key="RuleBrush" Color="#E0E5EE" />
+            <SolidColorBrush x:Key="AccentBrush" Color="#2856D6" />
+            <SolidColorBrush x:Key="AccentFillColorDefaultBrush" Color="#2856D6" />
+            <SolidColorBrush x:Key="AccentFillColorSecondaryBrush" Color="#244BB8" />
+            <SolidColorBrush x:Key="AccentFillColorTertiaryBrush" Color="#2245AA" />
+            <Style x:Key="ToolButton" TargetType="Button">
+                <Setter Property="MinHeight" Value="36" />
+                <Setter Property="Padding" Value="12,6" />
+                <Setter Property="CornerRadius" Value="7" />
+            </Style>
+            <Style x:Key="ModeButton" TargetType="ToggleButton">
+                <Setter Property="MinHeight" Value="32" />
+                <Setter Property="MinWidth" Value="48" />
+                <Setter Property="Padding" Value="9,4" />
+                <Setter Property="CornerRadius" Value="5" />
+                <Setter Property="BorderThickness" Value="0" />
+                <Setter Property="Background" Value="Transparent" />
+            </Style>
+        </Grid.Resources>
+        <Grid.KeyboardAccelerators>
+            <KeyboardAccelerator Modifiers="Control" Key="O" Invoked="OpenAccelerator_Invoked" />
+            <KeyboardAccelerator Modifiers="Control" Key="S" Invoked="SaveAccelerator_Invoked" />
+        </Grid.KeyboardAccelerators>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="44" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <Grid x:Name="TitleDragRegion" Background="#E8EEF9" Padding="18,0,150,0"
+              BorderBrush="{StaticResource RuleBrush}" BorderThickness="0,0,0,1">
+            <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                <Image Width="25" Height="25" Source="ms-appx:///Assets/Workbench.png" />
+                <TextBlock Text="文档翻译工作台" Foreground="{StaticResource InkBrush}" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" />
+            </StackPanel>
+        </Grid>
+
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition x:Name="FilesColumn" Width="217" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition x:Name="ChatColumn" Width="339" />
+            </Grid.ColumnDefinitions>
+
+            <Border Background="#EDF2FB" BorderBrush="{StaticResource RuleBrush}" BorderThickness="0,0,1,0">
+                <Grid Padding="12,22,12,14" RowSpacing="14">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <TextBlock Text="文件" FontSize="20" FontWeight="SemiBold" Margin="6,0" Foreground="{StaticResource InkBrush}" />
+                    <Button x:Name="ImportButton" Grid.Row="1" Click="ImportButton_Click" Style="{StaticResource ToolButton}" HorizontalAlignment="Stretch">
+                        <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center">
+                            <FontIcon Glyph="&#xE710;" FontSize="15" />
+                            <TextBlock Text="导入文件" />
+                        </StackPanel>
+                    </Button>
+                    <Grid Grid.Row="2">
+                        <TextBlock x:Name="FilesHint" Text="导入 Word、PDF 或 TXT 文件" Foreground="{StaticResource QuietBrush}" TextWrapping="Wrap" Margin="6,2,6,0" />
+                        <ListView x:Name="FileList" SelectionMode="Single" SelectionChanged="FileList_SelectionChanged"
+                                  DoubleTapped="FileList_DoubleTapped" Visibility="Collapsed" AutomationProperties.Name="已导入文件">
+                            <ListView.Resources>
+                                <SolidColorBrush x:Key="ListViewItemBackgroundSelected" Color="#DCE7FF" />
+                                <SolidColorBrush x:Key="ListViewItemBackgroundSelectedPointerOver" Color="#D4E2FE" />
+                            </ListView.Resources>
+                            <ListView.ItemContainerStyle>
+                                <Style TargetType="ListViewItem">
+                                    <Setter Property="CornerRadius" Value="7" />
+                                    <Setter Property="MinHeight" Value="42" />
+                                    <Setter Property="Padding" Value="9,4" />
+                                    <Setter Property="Margin" Value="0,0,0,4" />
+                                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                </Style>
+                            </ListView.ItemContainerStyle>
+                            <ListView.ItemTemplate>
+                                <DataTemplate x:DataType="local:ImportedFile">
+                                    <Grid ColumnSpacing="8" ToolTipService.ToolTip="{x:Bind Path}">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="22" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <FontIcon Glyph="&#xE8A5;" FontSize="17" Foreground="{x:Bind IconBrush}" />
+                                        <TextBlock Grid.Column="1" Text="{x:Bind Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ListView.ItemTemplate>
+                        </ListView>
+                    </Grid>
+                    <Button x:Name="SettingsButton" Grid.Row="3" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                            Padding="8" Background="Transparent" BorderThickness="0" Click="SettingsButton_Click">
+                        <StackPanel Orientation="Horizontal" Spacing="9">
+                            <FontIcon Glyph="&#xE713;" FontSize="17" />
+                            <TextBlock Text="设置" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                </Grid>
+            </Border>
+
+            <Grid Grid.Column="1" Padding="22,20,22,12" RowSpacing="12">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <TextBlock x:Name="DocumentTitle" Text="文档预览" FontSize="31" FontWeight="SemiBold" Foreground="{StaticResource InkBrush}"
+                           TextTrimming="CharacterEllipsis" />
+                <Grid x:Name="Toolbar" Grid.Row="1" ColumnSpacing="9" RowSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <Border Background="#EEF1F6" CornerRadius="7" Padding="3" VerticalAlignment="Center" HorizontalAlignment="Left">
+                        <StackPanel Orientation="Horizontal" Spacing="2">
+                            <ToggleButton x:Name="SourceMode" Content="原文" Style="{StaticResource ModeButton}" Click="SourceMode_Click" />
+                            <ToggleButton x:Name="TranslationMode" Content="译文" Style="{StaticResource ModeButton}" Click="TranslationMode_Click" />
+                            <ToggleButton x:Name="ComparisonMode" Content="对照" Style="{StaticResource ModeButton}" Click="ComparisonMode_Click" />
+                        </StackPanel>
+                    </Border>
+                    <StackPanel x:Name="DocumentActions" Grid.Column="1" Orientation="Horizontal" Spacing="7" HorizontalAlignment="Right">
+                        <ComboBox x:Name="LanguageChoice" SelectedIndex="0" MinWidth="110" VerticalAlignment="Center" AutomationProperties.Name="目标语言">
+                            <ComboBoxItem Content="简体中文" />
+                            <ComboBoxItem Content="繁體中文" />
+                            <ComboBoxItem Content="英语" />
+                            <ComboBoxItem Content="日语" />
+                            <ComboBoxItem Content="韩语" />
+                            <ComboBoxItem Content="法语" />
+                            <ComboBoxItem Content="西班牙语" />
+                            <ComboBoxItem Content="德语" />
+                        </ComboBox>
+                        <Button x:Name="TranslateButton" Style="{StaticResource AccentButtonStyle}" MinHeight="36" CornerRadius="7" Click="TranslateButton_Click">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <FontIcon Glyph="&#xE8C1;" FontSize="15" />
+                                <TextBlock Text="翻译" />
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="ExportButton" Style="{StaticResource ToolButton}" Click="ExportButton_Click">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <FontIcon Glyph="&#xE896;" FontSize="15" />
+                                <TextBlock Text="导出" />
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+                </Grid>
+
+                <InfoBar x:Name="Notice" Grid.Row="2" Severity="Error" IsOpen="False" IsClosable="True" />
+                <Border Grid.Row="3" Background="White" CornerRadius="9" BorderThickness="1" BorderBrush="{StaticResource RuleBrush}">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <Grid Background="#ECF0F8" BorderBrush="{StaticResource RuleBrush}" BorderThickness="0,0,0,1" CornerRadius="8,8,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition x:Name="OriginalColumn" />
+                                <ColumnDefinition x:Name="TranslationColumn" />
+                            </Grid.ColumnDefinitions>
+                            <Border x:Name="OriginalHeader" Padding="16,10" BorderThickness="0,0,1,0" BorderBrush="{StaticResource RuleBrush}">
+                                <TextBlock Text="原文" FontWeight="SemiBold" Foreground="{StaticResource InkBrush}" />
+                            </Border>
+                            <Border x:Name="TranslationHeader" Grid.Column="1" Padding="16,10">
+                                <TextBlock x:Name="TranslationHeading" Text="译文" FontWeight="SemiBold" Foreground="{StaticResource InkBrush}" TextTrimming="CharacterEllipsis" />
+                            </Border>
+                        </Grid>
+                        <ListView x:Name="PreviewList" Grid.Row="1" SelectionMode="Single" IsItemClickEnabled="False"
+                                  SelectionChanged="PreviewList_SelectionChanged" Padding="0,6" AutomationProperties.Name="正文预览">
+                            <ListView.Resources>
+                                <SolidColorBrush x:Key="ListViewItemBackgroundSelected" Color="#E3ECFF" />
+                                <SolidColorBrush x:Key="ListViewItemBackgroundSelectedPointerOver" Color="#D9E6FF" />
+                            </ListView.Resources>
+                            <ListView.ItemContainerStyle>
+                                <Style TargetType="ListViewItem">
+                                    <Setter Property="Padding" Value="0" />
+                                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                    <Setter Property="MinHeight" Value="0" />
+                                    <Setter Property="UseSystemFocusVisuals" Value="False" />
+                                </Style>
+                            </ListView.ItemContainerStyle>
+                            <ListView.ItemTemplate>
+                                <DataTemplate x:DataType="local:ReaderRow">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="{x:Bind SourceWidth}" />
+                                            <ColumnDefinition Width="{x:Bind TranslationWidth}" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Padding="16,7" Visibility="{x:Bind SourceVisibility}" BorderThickness="{x:Bind DividerThickness}" BorderBrush="{StaticResource RuleBrush}">
+                                            <TextBlock Text="{x:Bind Original}" IsTextSelectionEnabled="True" TextWrapping="Wrap"
+                                                       FontSize="{x:Bind FontSize}" FontWeight="{x:Bind Weight}" Foreground="{StaticResource InkBrush}" />
+                                        </Border>
+                                        <Border Grid.Column="1" Padding="16,7" Visibility="{x:Bind TranslationVisibility}">
+                                            <TextBlock Text="{x:Bind Translation}" IsTextSelectionEnabled="True" TextWrapping="Wrap"
+                                                       FontSize="{x:Bind FontSize}" FontWeight="{x:Bind Weight}" Foreground="{StaticResource InkBrush}" />
+                                        </Border>
+                                    </Grid>
+                                </DataTemplate>
+                            </ListView.ItemTemplate>
+                        </ListView>
+                        <StackPanel x:Name="ReaderEmpty" Grid.Row="1" Spacing="10" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="24">
+                            <FontIcon Glyph="&#xE8A5;" FontSize="25" Foreground="{StaticResource AccentBrush}" />
+                            <TextBlock x:Name="ReaderHint" Text="导入文件后可在这里查看正文" Foreground="{StaticResource QuietBrush}" TextWrapping="Wrap" TextAlignment="Center" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+                <Grid Grid.Row="4" ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <ProgressRing x:Name="Activity" Width="15" Height="15" IsActive="False" Visibility="Collapsed" />
+                    <TextBlock x:Name="StatusText" Grid.Column="1" Foreground="{StaticResource QuietBrush}" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                    <Button x:Name="QuoteButton" Grid.Column="2" Click="QuoteButton_Click" Padding="9,4" IsEnabled="False" CornerRadius="6"
+                            ToolTipService.ToolTip="将选中的正文行作为引用附到对话">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <FontIcon Glyph="&#xE8BD;" FontSize="13" />
+                            <TextBlock Text="添加到对话" />
+                        </StackPanel>
+                    </Button>
+                </Grid>
+            </Grid>
+
+            <Border Grid.Column="2" Background="White" BorderBrush="{StaticResource RuleBrush}" BorderThickness="1,0,0,0">
+                <Grid Padding="17,22,17,14" RowSpacing="12">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <StackPanel Spacing="3">
+                        <TextBlock Text="文档对话" FontSize="20" FontWeight="SemiBold" Foreground="{StaticResource InkBrush}" />
+                        <TextBlock x:Name="ChatContext" Text="请选择文件" Foreground="{StaticResource QuietBrush}" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                    <ScrollViewer x:Name="ChatScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollMode="Disabled">
+                        <StackPanel x:Name="ChatMessages" Spacing="12" Padding="0,8,8,6" />
+                    </ScrollViewer>
+                    <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="7">
+                        <Button x:Name="SummaryButton" Content="总结文档" Style="{StaticResource ToolButton}" Click="SummaryButton_Click" />
+                        <Button x:Name="BilingualButton" Content="导出双语" Style="{StaticResource ToolButton}" Click="BilingualButton_Click" />
+                    </StackPanel>
+                    <Border x:Name="QuoteDraft" Grid.Row="3" Visibility="Collapsed" Background="#EAF1FF" CornerRadius="7" Padding="10,7,6,7">
+                        <Grid ColumnSpacing="6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Spacing="3">
+                                <TextBlock x:Name="QuoteTitle" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource AccentBrush}" TextTrimming="CharacterEllipsis" />
+                                <TextBlock x:Name="QuotePreview" FontSize="12" Foreground="{StaticResource InkBrush}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                            <Button Grid.Column="1" Click="RemoveQuote_Click" Background="Transparent" BorderThickness="0" Padding="6"
+                                    AutomationProperties.Name="移除引用" ToolTipService.ToolTip="移除引用" VerticalAlignment="Top">
+                                <FontIcon Glyph="&#xE711;" FontSize="11" />
+                            </Button>
+                        </Grid>
+                    </Border>
+                    <Border Grid.Row="4" BorderBrush="{StaticResource RuleBrush}" BorderThickness="1" CornerRadius="9" Padding="5">
+                        <Grid ColumnSpacing="5">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox x:Name="Composer" BorderThickness="0" Background="Transparent" Padding="8,7" MinHeight="36" MaxHeight="100"
+                                     AcceptsReturn="True" TextWrapping="Wrap" PlaceholderText="输入问题或文件操作…" AutomationProperties.Name="对话输入">
+                                <TextBox.KeyboardAccelerators>
+                                    <KeyboardAccelerator Key="Enter" Modifiers="Control" Invoked="SendAccelerator_Invoked" />
+                                </TextBox.KeyboardAccelerators>
+                            </TextBox>
+                            <Button x:Name="SendButton" Grid.Column="1" Style="{StaticResource AccentButtonStyle}" Width="36" Height="36" Padding="0"
+                                    VerticalAlignment="Bottom" CornerRadius="6" Click="SendButton_Click" AutomationProperties.Name="发送" ToolTipService.ToolTip="发送 · Ctrl+Enter">
+                                <FontIcon Glyph="&#xE724;" FontSize="18" />
+                            </Button>
+                        </Grid>
+                    </Border>
+                </Grid>
+            </Border>
+        </Grid>
+    </Grid>
+</Window>

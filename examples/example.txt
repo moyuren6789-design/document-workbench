@@ -1,0 +1,3 @@
+The service-level agreement sets a monthly uptime target of 99.9%.
+
+If a scheduled maintenance window changes, notify the customer at least 24 hours in advance.
