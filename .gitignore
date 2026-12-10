@@ -1,0 +1,11 @@
+bin/
+obj/
+publish/
+runtime/
+.venv/
+.vs/
+.env
+.env.*
+*.user
+__pycache__/
+*.py[cod]
