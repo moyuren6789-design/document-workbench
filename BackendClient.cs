@@ -35,7 +35,12 @@ internal sealed class BackendClient : IDisposable
                     continue;
                 }
                 if (!root.GetProperty("ok").GetBoolean())
-                    throw new InvalidOperationException(root.GetProperty("error").GetString());
+                {
+                    string messageText = root.GetProperty("error").GetString() ?? "文档处理失败。";
+                    if (root.TryGetProperty("code", out JsonElement code) && code.GetString() == "api_key_required")
+                        throw new ModelAccessException(messageText);
+                    throw new InvalidOperationException(messageText);
+                }
                 return root.GetProperty("result").Deserialize<T>(Json)
                     ?? throw new InvalidOperationException("文档引擎未返回处理结果。");
             }
@@ -109,6 +114,8 @@ internal sealed class BackendClient : IDisposable
         }
     }
 }
+
+internal sealed class ModelAccessException(string message) : InvalidOperationException(message);
 
 internal sealed record ModelSettings(string BaseUrl, string Model, string ApiKey, string Encoding, string Glossary);
 internal sealed record EngineRow(string Kind, string Original, string Translation);

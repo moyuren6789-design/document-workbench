@@ -7,7 +7,7 @@ from pathlib import Path
 
 from dialogue import HELP, DialogueError, parse_action
 from documents import Block, DocumentError, Page, Paragraph, Table, read_document, render_markdown, render_preview, source_texts
-from provider import TranslationError, create_translator, translate_texts
+from provider import ApiKeyRequired, TranslationError, create_translator, translate_texts
 from translate import load_glossary, write_markdown
 
 
@@ -51,9 +51,9 @@ class OpenDocument:
             "pages": sum(isinstance(block, Page) for block in self.blocks),
         }
 
-    def checked_quote(self, path: Path, selection: dict) -> dict:
+    @staticmethod
+    def checked_quote(path: Path, rows: list[dict], selection: dict) -> dict:
         number = selection.get("number")
-        rows = self.preview_rows()
         error = "引用对应的内容已变化。请重新选中该行并添加到对话。"
         if type(number) is not int or not 1 <= number <= len(rows) or rows[number - 1]["kind"] == "page":
             raise DocumentError(error)
@@ -99,8 +99,28 @@ class WorkbenchEngine:
             action = parse_action(request["text"], [Path(path) for path in request["files"]])
             return {**asdict(action), "file": str(action.file) if action.file else None, "help": HELP}
 
-        path = Path(request["path"])
         encoding = request.get("encoding") or "utf-8-sig"
+        translator = None
+        if operation in {"translate", "review"}:
+            config = request.get("config", {})
+            translator = create_translator(config.get("baseUrl", ""), config.get("model", ""), config.get("apiKey", ""))
+        if operation == "review" and request.get("selections"):
+            selections = request["selections"]
+            documents = {}
+            quotes = []
+            for selection in selections:
+                path = Path(selection["path"])
+                if path not in documents:
+                    document = self.load(path, encoding)
+                    documents[path] = document.signature, document.preview_rows()
+                quotes.append(OpenDocument.checked_quote(path, documents[path][1], selection))
+            answer = translator.ask_document("", request["text"], request.get("summary", False), selected_rows=quotes)
+            for path, (signature, _) in documents.items():
+                if self.signature(path, encoding) != signature:
+                    raise DocumentError("分析期间引用文件发生变化。请重新选中段落后再提问。")
+            return {"answer": answer}
+
+        path = Path(request["path"])
         document = self.load(path, encoding)
         if operation == "load":
             return document.snapshot()
@@ -122,8 +142,6 @@ class WorkbenchEngine:
 
         if operation not in {"translate", "review"}:
             raise DocumentError("无法识别这个文件操作。")
-        config = request.get("config", {})
-        translator = create_translator(config.get("baseUrl", ""), config.get("model", ""), config.get("apiKey", ""))
         if operation == "translate":
             target = request["target"].strip()
             if not target:
@@ -139,12 +157,7 @@ class WorkbenchEngine:
             return document.snapshot()
 
         message = request["text"]
-        selection = request.get("selection")
-        quote = document.checked_quote(path, selection) if selection is not None else None
-        context = render_preview(document.blocks)
-        if quote and len(context) > 40000:
-            context = "\n".join(quote[side] for side in ("original", "translation") if side in quote)
-        answer = translator.ask_document(context, message, request.get("summary", False), document.history, selected_row=quote)
+        answer = translator.ask_document(render_preview(document.blocks), message, request.get("summary", False), document.history)
         if self.signature(path, encoding) != document.signature:
             raise DocumentError("分析期间原文件发生变化。请根据新内容重新提问。")
         document.history = [*document.history[-3:], (message, answer)]
@@ -164,6 +177,8 @@ def main() -> None:
             request = json.loads(line)
             result = engine.dispatch(request, lambda index, total: reply({"progress": f"正在翻译第 {index}/{total} 批…"}))
             reply({"ok": True, "result": result})
+        except ApiKeyRequired as error:
+            reply({"ok": False, "code": "api_key_required", "error": str(error)})
         except (DocumentError, DialogueError, TranslationError, OSError, ValueError, KeyError) as error:
             reply({"ok": False, "error": str(error)})
         except Exception as error:

@@ -8,6 +8,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.Windows.Storage.Pickers;
+using Windows.ApplicationModel.DataTransfer;
 using Windows.Graphics;
 using Windows.UI.Text;
 
@@ -17,8 +18,10 @@ internal enum ReaderMode { Source, Translation, Comparison }
 
 internal sealed record QuotedRow(ImportedFile File, int Number, string? Original, string? Translation)
 {
-    internal string Title => $"引用 · {File.Name} · 第 {Number} 行";
-    internal string Preview => string.Join("\n", new[] { Original, Translation }.OfType<string>());
+    internal string Title => $"引用 · {File.Name} · 第 {Number} 行{(Original is not null && Translation is not null ? " · 双语" : "")}";
+    internal string Preview => Original is not null && Translation is not null
+        ? $"原文：{Original}\n译文：{Translation}"
+        : Original ?? Translation ?? "";
 }
 
 public sealed class ImportedFile
@@ -80,7 +83,7 @@ public sealed partial class MainWindow : Window
         Environment.GetEnvironmentVariable("TRANSLATION_MODEL") ?? "", "", "utf-8-sig", "");
     private ImportedFile? activeFile;
     private DocumentSnapshot? document;
-    private QuotedRow? quoteDraft;
+    private readonly List<QuotedRow> quoteDraft = [];
     private ReaderMode mode = ReaderMode.Source;
     private bool busy;
     private bool synchronizingSelection;
@@ -90,7 +93,6 @@ public sealed partial class MainWindow : Window
     {
         InitializeComponent();
         FileList.ItemsSource = files;
-        PreviewList.AddHandler(UIElement.TappedEvent, new TappedEventHandler(PreviewList_Tapped), true);
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(TitleDragRegion);
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "Workbench.ico"));
@@ -146,7 +148,9 @@ public sealed partial class MainWindow : Window
         {
             Notice.Message = error.Message;
             Notice.IsOpen = true;
-            AddMessage(error.Message);
+            bool needsKey = error is ModelAccessException;
+            StatusText.Text = needsKey ? "需要配置 API Key" : "操作未完成";
+            AddMessage(error.Message, configureModel: needsKey);
         }
         finally
         {
@@ -205,7 +209,8 @@ public sealed partial class MainWindow : Window
         Activity.IsActive = true;
     }
 
-    private void AddMessage(string message, bool user = false, ImportedFile? source = null, QuotedRow? quote = null)
+    private void AddMessage(string message, bool user = false, ImportedFile? source = null,
+        IReadOnlyList<QuotedRow>? quotes = null, bool configureModel = false)
     {
         var content = new StackPanel { Spacing = 5 };
         content.Children.Add(new TextBlock
@@ -216,7 +221,7 @@ public sealed partial class MainWindow : Window
             LineHeight = 23,
             Foreground = (Brush)Root.Resources["InkBrush"],
         });
-        if (quote is not null)
+        foreach (QuotedRow quote in quotes ?? [])
         {
             content.Children.Add(new TextBlock
             {
@@ -239,6 +244,12 @@ public sealed partial class MainWindow : Window
         {
             var open = new HyperlinkButton { Content = "查看原文", Padding = new Thickness(0, 2, 0, 2) };
             open.Click += async (_, _) => await RunAsync(() => SelectAsync(source, ReaderMode.Source));
+            content.Children.Add(open);
+        }
+        if (configureModel)
+        {
+            var open = new HyperlinkButton { Content = "打开模型设置", Padding = new Thickness(0, 2, 0, 2) };
+            open.Click += async (_, _) => await RunAsync(OpenSettingsAsync);
             content.Children.Add(open);
         }
         var bubble = new Border
@@ -309,7 +320,6 @@ public sealed partial class MainWindow : Window
         }
         if (!same)
         {
-            SetQuoteDraft(null);
             document = null;
             SetMode(ReaderMode.Source);
         }
@@ -346,19 +356,23 @@ public sealed partial class MainWindow : Window
             await ExportAsync(bilingual ? "bilingual" : "translation");
     }
 
-    private async Task ReviewAsync(string text, bool summary, QuotedRow? quote)
+    private async Task ReviewAsync(string text, bool summary, IReadOnlyList<QuotedRow> quotes)
     {
-        ImportedFile file = RequireFile();
+        ImportedFile? file = quotes.Count == 0 ? RequireFile() : null;
         ShowProgress(summary ? "正在生成摘要…" : "正在查阅正文…");
         AnswerResult result = await engine.SendAsync<AnswerResult>(new
         {
-            op = "review", path = file.Path, encoding = settings.Encoding, config = settings, text, summary,
-            selection = quote is null ? null : new { quote.Number, quote.Original, quote.Translation },
+            op = "review", path = file?.Path, encoding = settings.Encoding, config = settings, text, summary,
+            selections = quotes.Select(quote => new { path = quote.File.Path, quote.Number, quote.Original, quote.Translation }),
         });
-        if (quote is not null && ReferenceEquals(quote, quoteDraft))
-            SetQuoteDraft(null);
+        if (quotes.Count > 0)
+        {
+            foreach (QuotedRow sent in quotes)
+                quoteDraft.Remove(sent);
+            RefreshQuoteDraft();
+        }
         StatusText.Text = summary ? "已生成摘要" : "已回答文档问题";
-        AddMessage(result.Answer, source: file);
+        AddMessage(result.Answer, source: file ?? quotes.FirstOrDefault()?.File);
     }
 
     private async Task ExportAsync(string exportMode)
@@ -394,13 +408,11 @@ public sealed partial class MainWindow : Window
         AddMessage($"已导出{label}\n{result.Output}");
     }
 
-    private async Task ExecuteChatAsync(string text, QuotedRow? quote = null)
+    private async Task ExecuteChatAsync(string text, IReadOnlyList<QuotedRow>? quotes = null)
     {
         DialogueAction action = await engine.SendAsync<DialogueAction>(new { op = "route", text, files = files.Select(file => file.Path).ToArray() });
-        QuotedRow? attached = action.Kind is "summary" or "question" ? quote : null;
-        AddMessage(text, user: true, quote: attached);
-        if (attached is not null && !string.Equals(attached.File.Path, action.File ?? activeFile?.Path, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("引用来自另一份文件。请先移除该引用，或切换到引用所在的文件后再发送。");
+        bool usesQuotes = (action.Kind is "summary" or "question") && quotes is { Count: > 0 };
+        AddMessage(text, user: true, quotes: usesQuotes ? quotes : null);
         if (action.Kind == "help")
         {
             AddMessage(action.Help);
@@ -414,6 +426,11 @@ public sealed partial class MainWindow : Window
         if (action.Kind == "import")
         {
             await PickFilesAsync();
+            return;
+        }
+        if (usesQuotes)
+        {
+            await ReviewAsync(text, action.Kind == "summary", quotes!);
             return;
         }
         if (action.File is not null)
@@ -450,7 +467,7 @@ public sealed partial class MainWindow : Window
                 break;
             case "summary":
             case "question":
-                await ReviewAsync(text, action.Kind == "summary", attached);
+                await ReviewAsync(text, action.Kind == "summary", []);
                 break;
             default:
                 AddMessage(action.Help);
@@ -511,59 +528,119 @@ public sealed partial class MainWindow : Window
 
     private async Task SendComposerAsync()
     {
-        QuotedRow? attached = quoteDraft;
-        if (busy || (attached is null && string.IsNullOrWhiteSpace(Composer.Text)))
+        if (busy || (quoteDraft.Count == 0 && string.IsNullOrWhiteSpace(Composer.Text)))
             return;
-        string text = Composer.Text.Trim();
+        string draft = Composer.Text;
+        string text = draft.Trim();
         if (text.Length == 0)
-            text = "请解释这段内容。";
-        Composer.Text = "";
-        await RunAsync(() => ExecuteChatAsync(text, attached));
-    }
-
-    private void SetQuoteDraft(QuotedRow? quote)
-    {
-        quoteDraft = quote;
-        QuoteDraft.Visibility = quote is null ? Visibility.Collapsed : Visibility.Visible;
-        QuoteTitle.Text = quote?.Title ?? "";
-        QuotePreview.Text = quote?.Preview ?? "";
-    }
-
-    private QuotedRow? SelectedQuote()
-    {
-        if (activeFile is null || PreviewList.SelectedItem is not ReaderRow row || row.Kind == "page")
-            return null;
-        string? original = row.SourceVisibility == Visibility.Visible && !string.IsNullOrWhiteSpace(row.Original) ? row.Original : null;
-        string? translation = row.TranslationVisibility == Visibility.Visible && !string.IsNullOrWhiteSpace(row.Translation) ? row.Translation : null;
-        return original is null && translation is null ? null : new QuotedRow(activeFile, row.Number, original, translation);
-    }
-
-    private void UpdateQuoteButton() => QuoteButton.IsEnabled = !busy && SelectedQuote() is not null;
-
-    private void PreviewList_SelectionChanged(object sender, SelectionChangedEventArgs e) => UpdateQuoteButton();
-
-    private void PreviewList_Tapped(object sender, TappedRoutedEventArgs e)
-    {
-        for (DependencyObject? element = e.OriginalSource as DependencyObject; element is not null && element != PreviewList; element = VisualTreeHelper.GetParent(element))
+            text = "请解释引用的段落。";
+        QuotedRow[] attached = quoteDraft.ToArray();
+        await RunAsync(async () =>
         {
-            if (element is ListViewItem { Content: ReaderRow row })
+            await ExecuteChatAsync(text, attached);
+            if (Composer.Text == draft)
+                Composer.Text = "";
+        });
+    }
+
+    private void RefreshQuoteDraft()
+    {
+        QuoteDraft.Visibility = quoteDraft.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        QuoteCount.Text = $"已引用 {quoteDraft.Count} 段 · 问答基于这些段落";
+        QuoteCards.Children.Clear();
+        foreach (QuotedRow quote in quoteDraft)
+        {
+            var description = new StackPanel { Spacing = 3 };
+            description.Children.Add(new TextBlock { Text = quote.Title, FontSize = 12, Foreground = (Brush)Root.Resources["AccentBrush"], TextTrimming = TextTrimming.CharacterEllipsis });
+            description.Children.Add(new TextBlock { Text = quote.Preview, FontSize = 12, TextWrapping = TextWrapping.Wrap, MaxLines = 2, TextTrimming = TextTrimming.CharacterEllipsis });
+            var remove = new Button
             {
-                PreviewList.SelectedItem = row;
-                break;
-            }
+                Content = new FontIcon { Glyph = "\uE711", FontSize = 11 },
+                Background = new SolidColorBrush(Colors.Transparent),
+                BorderThickness = new Thickness(0),
+                Padding = new Thickness(6),
+                VerticalAlignment = VerticalAlignment.Top,
+            };
+            AutomationProperties.SetName(remove, $"移除{quote.Title}");
+            remove.Click += (_, _) =>
+            {
+                quoteDraft.Remove(quote);
+                RefreshQuoteDraft();
+            };
+            var card = new Grid { ColumnSpacing = 5 };
+            card.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            card.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            card.Children.Add(description);
+            Grid.SetColumn(remove, 1);
+            card.Children.Add(remove);
+            QuoteCards.Children.Add(new Border
+            {
+                Child = card,
+                Padding = new Thickness(9, 6, 5, 6),
+                CornerRadius = new CornerRadius(7),
+                Background = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 234, 241, 255)),
+            });
         }
     }
 
+    private IEnumerable<QuotedRow> SelectedQuotes()
+    {
+        if (activeFile is null)
+            yield break;
+        foreach (ReaderRow row in PreviewList.SelectedItems.OfType<ReaderRow>().OrderBy(row => row.Number))
+        {
+            if (row.Kind == "page")
+                continue;
+            string? original = row.SourceVisibility == Visibility.Visible && !string.IsNullOrWhiteSpace(row.Original) ? row.Original : null;
+            string? translation = row.TranslationVisibility == Visibility.Visible && !string.IsNullOrWhiteSpace(row.Translation) ? row.Translation : null;
+            if (original is not null || translation is not null)
+                yield return new QuotedRow(activeFile, row.Number, original, translation);
+        }
+    }
+
+    private void UpdateQuoteButton()
+    {
+        int count = SelectedQuotes().Count();
+        QuoteButton.IsEnabled = !busy && count > 0;
+        QuoteButtonLabel.Text = count > 1 ? $"添加 {count} 段到对话" : "添加到对话";
+    }
+
+    private void PreviewList_SelectionChanged(object sender, SelectionChangedEventArgs e) => UpdateQuoteButton();
+
     private void QuoteButton_Click(object sender, RoutedEventArgs e)
     {
-        QuotedRow? quote = SelectedQuote();
-        if (quote is null)
-            return;
-        SetQuoteDraft(quote);
+        foreach (QuotedRow quote in SelectedQuotes())
+        {
+            int existing = quoteDraft.FindIndex(item => item.File == quote.File && item.Number == quote.Number);
+            if (existing < 0)
+                quoteDraft.Add(quote);
+            else
+                quoteDraft[existing] = quote with
+                {
+                    Original = quote.Original ?? quoteDraft[existing].Original,
+                    Translation = quote.Translation ?? quoteDraft[existing].Translation,
+                };
+        }
+        RefreshQuoteDraft();
         Composer.Focus(FocusState.Programmatic);
     }
 
-    private void RemoveQuote_Click(object sender, RoutedEventArgs e) => SetQuoteDraft(null);
+    private void ClearQuotes_Click(object sender, RoutedEventArgs e)
+    {
+        quoteDraft.Clear();
+        RefreshQuoteDraft();
+    }
+
+    private void CopySelection_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs e)
+    {
+        string content = string.Join("\n\n", SelectedQuotes().Select(quote => quote.Preview));
+        if (content.Length == 0)
+            return;
+        var data = new DataPackage();
+        data.SetText(content);
+        Clipboard.SetContent(data);
+        e.Handled = true;
+    }
 
     private async void FileList_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {

@@ -178,8 +178,11 @@
                                 <TextBlock x:Name="TranslationHeading" Text="译文" FontWeight="SemiBold" Foreground="{StaticResource InkBrush}" TextTrimming="CharacterEllipsis" />
                             </Border>
                         </Grid>
-                        <ListView x:Name="PreviewList" Grid.Row="1" SelectionMode="Single" IsItemClickEnabled="False"
+                        <ListView x:Name="PreviewList" Grid.Row="1" SelectionMode="Extended" IsItemClickEnabled="False"
                                   SelectionChanged="PreviewList_SelectionChanged" Padding="0,6" AutomationProperties.Name="正文预览">
+                            <ListView.KeyboardAccelerators>
+                                <KeyboardAccelerator Key="C" Modifiers="Control" ScopeOwner="{x:Bind PreviewList}" Invoked="CopySelection_Invoked" />
+                            </ListView.KeyboardAccelerators>
                             <ListView.Resources>
                                 <SolidColorBrush x:Key="ListViewItemBackgroundSelected" Color="#E3ECFF" />
                                 <SolidColorBrush x:Key="ListViewItemBackgroundSelectedPointerOver" Color="#D9E6FF" />
@@ -200,11 +203,11 @@
                                             <ColumnDefinition Width="{x:Bind TranslationWidth}" />
                                         </Grid.ColumnDefinitions>
                                         <Border Padding="16,7" Visibility="{x:Bind SourceVisibility}" BorderThickness="{x:Bind DividerThickness}" BorderBrush="{StaticResource RuleBrush}">
-                                            <TextBlock Text="{x:Bind Original}" IsTextSelectionEnabled="True" TextWrapping="Wrap"
+                                            <TextBlock Text="{x:Bind Original}" TextWrapping="Wrap"
                                                        FontSize="{x:Bind FontSize}" FontWeight="{x:Bind Weight}" Foreground="{StaticResource InkBrush}" />
                                         </Border>
                                         <Border Grid.Column="1" Padding="16,7" Visibility="{x:Bind TranslationVisibility}">
-                                            <TextBlock Text="{x:Bind Translation}" IsTextSelectionEnabled="True" TextWrapping="Wrap"
+                                            <TextBlock Text="{x:Bind Translation}" TextWrapping="Wrap"
                                                        FontSize="{x:Bind FontSize}" FontWeight="{x:Bind Weight}" Foreground="{StaticResource InkBrush}" />
                                         </Border>
                                     </Grid>
@@ -226,10 +229,10 @@
                     <ProgressRing x:Name="Activity" Width="15" Height="15" IsActive="False" Visibility="Collapsed" />
                     <TextBlock x:Name="StatusText" Grid.Column="1" Foreground="{StaticResource QuietBrush}" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                     <Button x:Name="QuoteButton" Grid.Column="2" Click="QuoteButton_Click" Padding="9,4" IsEnabled="False" CornerRadius="6"
-                            ToolTipService.ToolTip="将选中的正文行作为引用附到对话">
+                            ToolTipService.ToolTip="点击选中段落，Ctrl 多选，Shift 连选。添加后仍可继续选取其他段落。">
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <FontIcon Glyph="&#xE8BD;" FontSize="13" />
-                            <TextBlock Text="添加到对话" />
+                            <TextBlock x:Name="QuoteButtonLabel" Text="添加到对话" />
                         </StackPanel>
                     </Button>
                 </Grid>
@@ -255,22 +258,15 @@
                         <Button x:Name="SummaryButton" Content="总结文档" Style="{StaticResource ToolButton}" Click="SummaryButton_Click" />
                         <Button x:Name="BilingualButton" Content="导出双语" Style="{StaticResource ToolButton}" Click="BilingualButton_Click" />
                     </StackPanel>
-                    <Border x:Name="QuoteDraft" Grid.Row="3" Visibility="Collapsed" Background="#EAF1FF" CornerRadius="7" Padding="10,7,6,7">
-                        <Grid ColumnSpacing="6">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <StackPanel Spacing="3">
-                                <TextBlock x:Name="QuoteTitle" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource AccentBrush}" TextTrimming="CharacterEllipsis" />
-                                <TextBlock x:Name="QuotePreview" FontSize="12" Foreground="{StaticResource InkBrush}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
-                            </StackPanel>
-                            <Button Grid.Column="1" Click="RemoveQuote_Click" Background="Transparent" BorderThickness="0" Padding="6"
-                                    AutomationProperties.Name="移除引用" ToolTipService.ToolTip="移除引用" VerticalAlignment="Top">
-                                <FontIcon Glyph="&#xE711;" FontSize="11" />
-                            </Button>
+                    <StackPanel x:Name="QuoteDraft" Grid.Row="3" Visibility="Collapsed" Spacing="5">
+                        <Grid ColumnSpacing="8">
+                            <TextBlock x:Name="QuoteCount" FontSize="12" VerticalAlignment="Center" Foreground="{StaticResource QuietBrush}" />
+                            <HyperlinkButton Content="清空" HorizontalAlignment="Right" Padding="4,1" Click="ClearQuotes_Click" />
                         </Grid>
-                    </Border>
+                        <ScrollViewer MaxHeight="156" VerticalScrollBarVisibility="Auto">
+                            <StackPanel x:Name="QuoteCards" Spacing="5" />
+                        </ScrollViewer>
+                    </StackPanel>
                     <Border Grid.Row="4" BorderBrush="{StaticResource RuleBrush}" BorderThickness="1" CornerRadius="9" Padding="5">
                         <Grid ColumnSpacing="5">
                             <Grid.ColumnDefinitions>
